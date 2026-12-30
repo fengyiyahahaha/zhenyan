@@ -21,6 +21,8 @@ from coc_vision.detect.evidence import (
     FLOOR, Frame, Pick, as_detections, choose, cut_off, middle_seen, tile_evidence,
 )
 from coc_vision.detect.zoom import Looks, map_middle, whole_ones
+from coc_vision.detect.skins import refine
+from coc_vision.detect.skin_details import supplement
 from coc_vision.geometry.gridfit import (
     AnchorTable,
     GridFit,
@@ -92,6 +94,7 @@ def recognize(
     wall_params: WallParams | None = None,
     looks: Looks | None = None,
     wall_runner: Runner | None = None,
+    use_skins: bool = True,
 ) -> Recognition:
     if wall_runner is None and wall_params is None:
         wall_runner = pc_runner()
@@ -163,6 +166,10 @@ def recognize(
         enough = len(detections) >= FEW_AT_TH19
         evidence = tile_evidence(looks.raw, looks.names, projection, table, frame)
         picks = choose(evidence, looks.names, limits, FLOOR if enough else conf)
+        skin_info = {}
+        if use_skins:
+            picks, skin_info = refine(image, projection, table, frame, evidence, looks.names, limits, picks,
+                                      allow_changes=enough)
         if enough and _share_in_picture(frame, projection) >= WHOLE_VILLAGE:
             guesses = fill_gaps(image, projection, evidence, looks.names, picks, full)
             if guesses and wall_runner is not None and table.town_hall == 19:
@@ -176,6 +183,10 @@ def recognize(
         detections = as_detections(picks, projection, table)
         checklist = make_checklist(picks, evidence, looks.names, full if enough else {},
                                    cut_off(picks, projection, table, frame), left)
+        if "skins" in skin_info:
+            kept_sites = {(p.type, p.tx, p.ty) for p in picks}
+            skin_info["skins"] = [s for s in skin_info["skins"] if (s["type"], s["tx"], s["ty"]) in kept_sites]
+        checklist.update(skin_info)
     snap = snap_detections(detections, projection, anchor=MeasuredAnchor(table))
 
     layout = snap.layout
@@ -205,12 +216,18 @@ def recognize(
     if moved or dropped:
         notes.append(f"有 {moved} 个建筑和别的撞在一起，挪到了旁边的空位；{dropped} 个没地方放，放弃了。")
     kept = list(notes)
-    notes += _checklist_notes(layout)
     wall_result = None
     if with_walls:
         wall_result = _add_walls(image, layout, projection, detections, table, notes, frame, wall_params, wall_runner)
         _fill_by_symmetry(image, layout, projection, table, notes, frame)
         _add_glow(image, layout, projection, table, notes, frame)
+    # 城墙核验后才可能补齐对称建筑。此处只追加皮肤，保留原建筑的待复核状态。
+    if use_skins and looks is not None and full and fit.reliable and not checklist.get("skin_unavailable"):
+        previous = layout.meta.get("skins", [])
+        added = supplement(image, projection, table, frame, layout.buildings, previous)
+        if added:
+            layout.meta["skins"] = previous + added
+    notes[len(kept):len(kept)] = _checklist_notes(layout)
     return Recognition(
         list(detections), fit, projection, snap, layout, notes, boundary, wall_result, table, kept, looks, frame, wall_runner
     )
@@ -228,6 +245,15 @@ def _share_in_picture(frame: Frame, projection: GridProjection) -> float:
 
 def _checklist_notes(layout: Layout) -> list[str]:
     notes = []
+    if layout.meta.get("skin_unavailable"):
+        notes.append("国服皮肤库不可用，本次沿用原版识别。")
+    if skins := layout.meta.get("skins"):
+        counts = Counter(s["series"] for s in skins)
+        notes.append("国服皮肤匹配 " + "、".join(f"{s} {n} 座" for s, n in counts.items()) + "。")
+        for s in skins:
+            if s["type"] != s["previous"]:
+                notes.append(f'请复核 ({s["tx"]}, {s["ty"]})，原判{name_of(s["previous"])}，'
+                             f'按{s["series"]}外观改为{name_of(s["type"])}（{s["name"]}）。')
     if unsure := layout.meta.get("doubtful"):
         names = "、".join(f"{name_of(d['type'])}({d['tx']}, {d['ty']})" for d in unsure)
         shown = "把握不大或没拍全" if any(d["how"] == "cut" for d in unsure) else "把握不大"
@@ -368,6 +394,7 @@ def _add_glow(image: Image.Image, layout: Layout, projection: GridProjection, ta
     spots = likely_spots(image, projection, [*layout.buildings, *(Building(s["type"], s["tx"], s["ty"]) for s in left)],
                          layout.walls, dict(rest), table, frame, max(0, (MOST if whole else FEW_SPOTS) - len(left)),
                          layout.meta.get("hints", ()), walls_unknown)
+    spots = [s for s in spots if [s["tx"], s["ty"]] not in layout.meta.get("ignored", [])]
     layout.meta["glow"] = [{"size": s["size"], "tx": s["tx"], "ty": s["ty"], "types": [s["type"]], "score": s["conf"]}
                            for s in left] + spots
     if spots:

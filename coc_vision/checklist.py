@@ -169,6 +169,8 @@ def apply_edits(
         elif op == "confirm":
             i = covering(tx, ty)
             buildings[i] = Building(buildings[i].type, buildings[i].tx, buildings[i].ty, buildings[i].level, 1.0)
+        elif op == "ignore":
+            meta["ignored"] = [*meta.get("ignored", []), [tx, ty]]
         elif op == "wall":
             on = bool(edit["on"])
             if not (0 <= tx < GRID_SIZE and 0 <= ty < GRID_SIZE):
@@ -187,10 +189,13 @@ def apply_edits(
     meta["removed"] = removed
     unsure = {(b.type, b.tx, b.ty) for b in buildings if (b.confidence or 0) < 1}
     meta["doubtful"] = [d for d in meta.get("doubtful", []) if (d["type"], d["tx"], d["ty"]) in unsure]
+    if "skins" in meta:
+        meta["skins"] = [s for s in meta["skins"] if (s["type"], s["tx"], s["ty"]) in unsure]
     taken = occupied_by([Pick(b.type, b.tx, b.ty, 1.0) for b in buildings])
     if "full" in meta:
         meta["left_out"] = [h for h in meta.get("left_out", []) if h["type"] in meta["missing"]]
     for key in ("hints", "glow", "left_out"):
         meta[key] = [h for h in meta.get(key, [])
+                     if [h["tx"], h["ty"]] not in meta.get("ignored", [])
                      if not taken[h["ty"] : h["ty"] + h["size"], h["tx"] : h["tx"] + h["size"]].any()]
     return Layout(buildings, [], layout.town_hall_level, meta)

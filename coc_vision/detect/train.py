@@ -8,6 +8,13 @@ RUNS_DIR = ROOT / "runs"
 YOLO_DIR = ROOT / "data" / "yolo"
 
 PRESETS = {
+    "editor": {
+        "model": str(ROOT / "tools" / "editor_yolo.yaml"),
+        "epochs": 40,
+        "patience": 0,
+        "name": "editor",
+        "nbs": 8,
+    },
     "findthisbase": {
         "model": "yolo11s.pt",
         "epochs": 150,
@@ -76,6 +83,13 @@ def main(argv=None) -> None:
     from ultralytics import YOLO
 
     model = YOLO(args.model)
+    # The menu always has a fixed orientation and is trained on a small region.
+    options = dict(scale=0.5, workers=4)
+    if args.data == "editor":
+        options.update(scale=0.06, workers=0, device="cpu", amp=False, cache="ram",
+                       mosaic=0.0, translate=0.025, hsv_s=0.12, hsv_v=0.10,
+                       hsv_h=0.01, plots=False, optimizer="AdamW", lr0=0.003,
+                       warmup_epochs=2, verbose=False)
     model.train(
         data=str((folder / "dataset.yaml").resolve()),
         epochs=args.epochs,
@@ -85,12 +99,11 @@ def main(argv=None) -> None:
         name=args.name,
         exist_ok=True,
         fliplr=0.0,
-        scale=0.5,
         patience=0 if args.fixed else args.patience,
         val=not args.fixed,
         nbs=args.nbs,
-        workers=4,
         seed=0,
+        **options,
     )
 
 

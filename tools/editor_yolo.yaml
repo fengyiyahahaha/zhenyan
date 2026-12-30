@@ -1,0 +1,11 @@
+# Ultralytics YOLO detection head with two feature scales for a 160x160 crop.
+nc: 2
+backbone:
+  - [-1, 1, Conv, [8, 3, 2]]
+  - [-1, 1, Conv, [16, 3, 2]]
+  - [-1, 1, Conv, [24, 3, 2]]
+  - [-1, 1, C2f, [32, True]]
+  - [-1, 1, Conv, [48, 3, 2]]
+  - [-1, 1, SPPF, [48, 5]]
+head:
+  - [[3, 5], 1, Detect, [nc]]

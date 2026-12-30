@@ -24,7 +24,7 @@ SKIP = {
 SKIP_DIRS = {"baseline"}
 DATA_FILES = ["buildings.json", "defense_ranges.csv", "anchors_findthisbase.json", "anchors_th19.json",
               "th19_max_counts.json", "building_colors_th19.json", "wall_context_th19.json",
-              "wall_looks_th19.npz"]
+              "wall_looks_th19.npz", "cn_skins.npz", "cn_details.npz"]
 AUTOPLACE = ["audit.py", "build.py", "cam.py", "digits.py", "droid.py", "edges.py", "fast.py", "feel.py", "fill.py", "flow.py", "holes.py", "learn.py", "main.py", "nav.py",
              "pad.py", "phone.py", "place.py", "quick.py", "screen.py", "split.py", "corner.py", "tray.py", "view.py", "icons.npz", "digits.npz"]
 AUTOPLACE_DIRS = ["refs", "nav"]
@@ -100,7 +100,7 @@ def main() -> int:
 
     assets = main_dir / "assets"
     assets.mkdir(parents=True, exist_ok=True)
-    for name in ("detector.onnx", "detector.json"):
+    for name in ("detector.onnx", "detector.json", "editor.onnx", "editor.json"):
         shutil.copyfile(ROOT / "mobile_assets" / name, assets / name)
     print(f"模型：{(assets / 'detector.onnx').stat().st_size / 1e6:.1f} MB")
     walls = ROOT / "mobile_assets" / "walls.onnx"

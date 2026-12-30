@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 MOBILE_DIR = ROOT / "mobile_assets"
 
 
-def export(weights: Path, size: int) -> tuple[Path, Path]:
+def export(weights: Path, size: int, *, editor=False) -> tuple[Path, Path]:
     from ultralytics import YOLO
 
     model = YOLO(str(weights))
@@ -22,7 +22,10 @@ def export(weights: Path, size: int) -> tuple[Path, Path]:
     names = [model.names[i] for i in range(len(model.names))]
 
     MOBILE_DIR.mkdir(exist_ok=True)
-    target = MOBILE_DIR / "detector.onnx"
+    if editor != (names == ["remove_active", "remove_empty"]):
+        raise ValueError("编辑菜单模型与建筑模型不可混用")
+    stem = "editor" if editor else "detector"
+    target = MOBILE_DIR / (stem + ".onnx")
     shutil.copyfile(onnx_path, target)
     meta = {
         "names": names,
@@ -33,7 +36,10 @@ def export(weights: Path, size: int) -> tuple[Path, Path]:
         "license_note": "由 Ultralytics YOLO 训练和导出，受 AGPL-3.0 许可约束；训练数据为 Find This Base（CC BY 4.0），"
         "19 本模型另用作者自己的截图训练",
     }
-    meta_path = MOBILE_DIR / "detector.json"
+    if editor:
+        meta["license_note"] = "Ultralytics YOLO (AGPL-3.0)，仅训练本地提供的两张编辑菜单截图及其增强样本。"
+        meta["crop"] = [1144, 0, 1400, 256]
+    meta_path = MOBILE_DIR / (stem + ".json")
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
     return target, meta_path
