@@ -144,26 +144,45 @@ class MainActivity : AppCompatActivity() {
 
     private fun startAlignment(getImage: () -> File) {
         if (busy) return
+        if (PlaceService.live?.working == true) {
+            binding.status.setText(R.string.place_busy)
+            return
+        }
         setBusy(true, getString(R.string.preparing))
+        binding.comparison.visibility = View.GONE
+        shown = null
+        layoutPath = ""
+        binding.boundaryView.clearImage()
         binding.results.removeAllViews()
         binding.alignPanel.visibility = View.GONE
         binding.placePanel.visibility = View.GONE
         worker.execute {
             try {
                 val image = getImage()
-                shown = image
                 ensureReady()
                 val mobile = Python.getInstance().getModule("coc_vision.mobile")
                 val started = System.currentTimeMillis()
                 lookAt(image)
+                if (isDestroyed) return@execute
+                val preview = File(cacheDir, "aligned_input.png")
+                runOnUiThread { binding.status.setText(R.string.comparing) }
+                fun propose(model: WallModel?) = JSONObject(
+                    mobile.callAttr("propose", image.absolutePath, preview.absolutePath, model).toString()
+                )
+                val proposal = if ("walls.onnx" !in (assets.list("") ?: emptyArray())) propose(null)
+                    else withModel("walls.onnx") { propose(WallModel(it, File(filesDir, "wall_ms.txt"))) }
                 lookSeconds = (System.currentTimeMillis() - started) / 1000.0
-                val proposal = JSONObject(mobile.callAttr("propose", image.absolutePath).toString())
-                val bitmap = if (proposal.optBoolean("ok")) loadSampled(image, 1600) else null
+                val aligned = if (proposal.optBoolean("normalized")) preview else image
+                val bitmap = if (proposal.optBoolean("ok")) loadSampled(aligned, 1600) else null
                 runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
                     setBusy(false, "")
                     if (bitmap == null) {
                         binding.status.text = proposal.optString("error", "打不开这张图片")
                     } else {
+                        shown = aligned
+                        binding.comparison.text = proposal.optString("comparison")
+                        binding.comparison.visibility = if (binding.comparison.text.isEmpty()) View.GONE else View.VISIBLE
                         binding.boundaryView.setup(bitmap, proposal)
                         binding.alignHint.setText(
                             when {
@@ -173,8 +192,12 @@ class MainActivity : AppCompatActivity() {
                             }
                         )
 
-                        if (proposal.optBoolean("sure")) startRecognition(binding.boundaryView.boundaryJson())
-                        else binding.alignPanel.visibility = View.VISIBLE
+                        proposal.optJSONArray("screen_notes")?.let { hints ->
+                            for (i in 0 until hints.length()) binding.alignHint.append("\n" + hints.getString(i))
+                        }
+                        if (proposal.optBoolean("sure")) {
+                            startRecognition(binding.boundaryView.boundaryJson(), proposal.optBoolean("selected"))
+                        } else binding.alignPanel.visibility = View.VISIBLE
                     }
                 }
             } catch (e: Throwable) {
@@ -183,8 +206,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startRecognition(boundaryJson: String) {
-        if (expired()) return
+    private fun startRecognition(boundaryJson: String, selected: Boolean = false) {
+        if (expired() || PlaceService.live?.working == true) return
         if (busy) return
         binding.alignPanel.visibility = View.GONE
         binding.placePanel.visibility = View.GONE
@@ -193,7 +216,7 @@ class MainActivity : AppCompatActivity() {
         worker.execute {
             val started = System.currentTimeMillis()
             val result: JSONObject = try {
-                recognize(boundaryJson).also { lookForHoles(it) }
+                recognize(boundaryJson, selected = selected).also { lookForHoles(it) }
             } catch (e: Throwable) {
                 JSONObject().put("ok", false).put("error", "出错了：${e.javaClass.simpleName}: ${e.message}")
             }
@@ -204,25 +227,35 @@ class MainActivity : AppCompatActivity() {
 
     private fun lookAt(image: File) {
         val mobile = Python.getInstance().getModule("coc_vision.mobile")
-        var input = mobile.callAttr("prepare", image.absolutePath, namesJson, inputSize).toJava(ByteArray::class.java)
-        var times = 0
         withModel("detector.onnx") { session ->
-            while (input.isNotEmpty()) {
-                if (isDestroyed) return
-                times++
-                val message = getString(R.string.looking, times)
-                runOnUiThread { binding.status.text = message }
-                input = mobile.callAttr("step", runModel(session, input)).toJava(ByteArray::class.java)
+            fun detect(first: ByteArray, label: Int) {
+                var input = first
+                var times = 0
+                while (input.isNotEmpty() && !isDestroyed) {
+                    val message = getString(label, ++times)
+                    runOnUiThread { binding.status.text = message }
+                    input = mobile.callAttr("step", runModel(session, input)).toJava(ByteArray::class.java)
+                }
+            }
+            detect(mobile.callAttr("prepare", image.absolutePath, namesJson, inputSize, true)
+                .toJava(ByteArray::class.java), R.string.looking)
+            if (isDestroyed) return
+            runOnUiThread { binding.status.setText(R.string.restoring) }
+            try {
+                detect(mobile.callAttr("begin_repair").toJava(ByteArray::class.java), R.string.looking_hd)
+            } catch (_: Exception) {
+                mobile.callAttr("skip_repair")
             }
         }
     }
 
-    private fun recognize(boundaryJson: String): JSONObject {
+    private fun recognize(boundaryJson: String, selected: Boolean): JSONObject {
         val outDir = File(cacheDir, "result").apply { mkdirs() }
         val mobile = Python.getInstance().getModule("coc_vision.mobile")
 
-        val said = if ("walls.onnx" !in (assets.list("") ?: emptyArray())) mobile.callAttr("finish", outDir.absolutePath, boundaryJson)
-            else withModel("walls.onnx") { mobile.callAttr("finish", outDir.absolutePath, boundaryJson, WallModel(it, File(filesDir, "wall_ms.txt"))) }
+        fun finish(model: WallModel?) = mobile.callAttr("finish", outDir.absolutePath, boundaryJson, model, selected)
+        val said = if (selected || "walls.onnx" !in (assets.list("") ?: emptyArray())) finish(null)
+            else withModel("walls.onnx") { finish(WallModel(it, File(filesDir, "wall_ms.txt"))) }
         return JSONObject(said.toString())
     }
 
@@ -429,8 +462,9 @@ class MainActivity : AppCompatActivity() {
     private fun loadSampled(file: File, maxWidth: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (bounds.outWidth / sample > maxWidth) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxWidth) sample *= 2
         return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
@@ -459,7 +493,17 @@ class MainActivity : AppCompatActivity() {
         val target = File(cacheDir, "picked_image")
         contentResolver.openInputStream(uri).use { input ->
             requireNotNull(input) { "打不开这张图片" }
-            target.outputStream().use { input.copyTo(it) }
+            target.outputStream().use { out ->
+                val buffer = ByteArray(65536)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    require(total <= 64L * 1024 * 1024) { "图片超过 64 MB，请选择单张手机截图。" }
+                    out.write(buffer, 0, n)
+                }
+            }
         }
         return target
     }

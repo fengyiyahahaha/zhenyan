@@ -7,7 +7,10 @@
     <string name="about">检测模型的训练用到了 Find This Base 数据集（CC BY 4.0），示例图是作者自己的截图。训练工具是 Ultralytics YOLO（AGPL-3.0）。游戏画面的版权属于 Supercell，本应用与 Supercell 无关。\n\n免费，按 AGPL-3.0 开源，代码和新版都在 github.com/yidijimao233/zhenyan。觉得有用，去点个 Star 鼓励我一下。</string>
     <string name="working">正在识别…</string>
     <string name="preparing">正在读图…</string>
-    <string name="looking">正在看图（第 %1$d 遍）…</string>
+    <string name="looking">正在识别原图（第 %1$d 遍）…</string>
+    <string name="restoring">正在本机高清修复…</string>
+    <string name="looking_hd">正在识别修复图（第 %1$d 遍）…</string>
+    <string name="comparing">正在比较两版的网格、建筑和城墙…</string>
     <string name="align_hint">地图边界已经按认出的建筑摆好了，一般直接点确认就行。看着不对时，拖动黄色菱形让白线对上地上的棋盘格（每 4 格一条线），两指捏合可缩放，下面的按钮一格一格地挪。</string>
     <string name="align_hint_check">边界是大致摆的，请核对一下：拖动黄色菱形，让白线对上地上的棋盘格（每 4 格一条线），两指捏合可缩放，下面的按钮一格一格地挪。</string>
     <string name="align_hint_manual">没能自动找到地图边界，菱形先放在图中间了。请拖动、缩放，让它盖住地图的棋盘格。</string>
