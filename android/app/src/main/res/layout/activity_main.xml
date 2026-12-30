@@ -35,6 +35,32 @@
                 android:layout_weight="1"
                 android:text="@string/use_sample" />
         </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <Button
+                android:id="@+id/inspectButton"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="12dp"
+                android:text="@string/inspect_editor" />
+            <Button
+                android:id="@+id/logButton"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/run_logs" />
+        </LinearLayout>
+        <CheckBox
+            android:id="@+id/shareScreen"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:saveEnabled="false"
+            android:text="@string/share_screen" />
         <ProgressBar
             android:id="@+id/progress"
             style="?android:attr/progressBarStyleHorizontal"
@@ -51,6 +77,22 @@
             android:textIsSelectable="true"
             android:textSize="15sp"
             android:textStyle="bold" />
+        <TextView
+            android:id="@+id/comparison"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingExtra="3dp"
+            android:textSize="14sp"
+            android:textIsSelectable="true"
+            android:visibility="gone" />
+        <ImageView
+            android:id="@+id/menuPreview"
+            android:layout_width="match_parent"
+            android:layout_height="180dp"
+            android:scaleType="fitCenter"
+            android:contentDescription="本次读取到的编辑菜单或移除确认框，仅本次显示"
+            android:visibility="gone" />
         <LinearLayout
             android:id="@+id/placePanel"
             android:layout_width="match_parent"
@@ -58,6 +100,12 @@
             android:layout_marginTop="12dp"
             android:orientation="vertical"
             android:visibility="gone">
+            <Button
+                android:id="@+id/reviewButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:text="@string/review" />
             <com.google.android.material.button.MaterialButtonToggleGroup
                 android:id="@+id/modeGroup"
                 android:layout_width="match_parent"

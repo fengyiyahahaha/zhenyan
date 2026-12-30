@@ -75,6 +75,17 @@
 
 ## 自己打包
 
+### 当前源码与上面 0.4 下载版的区别
+
+- 导入完整截图后，应用会尝试转正、去掉外侧留边，分别识别原图和修复图。比较建筑、墙格和网格定位后，修复图没有明显改善就沿用原图。在「人工核对与建筑纠错」里可以修改识别结果。只识别截图无需开启无障碍或屏幕共享。
+- 摆阵前请自行打开**备用阵型位**的编辑画面。可先用「只检测编辑画面」核对菜单。点「就摆这里」会清空选中的位置。遇到黑图时可以选择兼容截图，每次都需要系统授权。
+- 主阵完成后可以跳过，也可以确认补摆剩余陷阱和电磁塔。程序先找四周、再找内部空位，无法还原回放中隐藏物品的原位置。保存前请自行核对。
+- 「运行日志与导出」保留最近 8 次新任务，手动导出选中的一条。仓库底栏局部图默认不附带。分享前请检查文件中是否有个人信息。
+
+在仓库根目录用 Python 3.12 安装 NumPy 和 Pillow 后，运行 `python -m unittest discover -s tests` 可离线检查识别和摆阵逻辑。这些测试不连接游戏。
+
+### 构建步骤
+
 要准备 JDK 17、Android SDK 35、Gradle 8.9、Python 3.12。仓库要放在纯英文的路径下。
 
 ```bash
@@ -165,6 +176,17 @@ Known issues:
 If the app says “摆好了” (All done) but something is wrong, please open an [Issue](../../issues). Cover other players' names in your screenshots first.
 
 ## Building it yourself
+
+### Changes in source since the 0.4 download
+
+- The app checks orientation and borders, then compares the original and restored images using buildings, wall tiles and grid alignment. It keeps the original unless the restored result improves the layout. You can review and correct buildings before placement. Image recognition alone needs neither Accessibility nor screen sharing.
+- Open a **spare layout slot** in the editor yourself. “只检测编辑画面” checks the menu without placing anything. Confirming “就摆这里” clears the selected slot. Optional screen capture for black frames requires system consent each time.
+- After the main layout, skip or confirm placement of remaining traps and Hidden Teslas. The app looks for space around the perimeter first, then inside. It cannot recover hidden positions from a replay. Check the result before saving.
+- You can export one of the last eight runs manually. Cropped tray images are off by default. Check for personal information before sharing a report.
+
+With NumPy and Pillow installed for Python 3.12, run `python -m unittest discover -s tests` from the repository root for offline tests. They do not connect to the game.
+
+### Build steps
 
 You need JDK 17, Android SDK 35, Gradle 8.9 and Python 3.12. Keep the repository in a path that contains only English characters.
 

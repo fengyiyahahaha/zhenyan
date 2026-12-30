@@ -42,7 +42,7 @@ def plain(e):
     return (np.abs(e).max(-1) < 14) & (np.abs(e[..., 1] - (e[..., 0] + e[..., 2]) / 2) < 3)
 def slab(e):
     g = e[..., 1] - (e[..., 0] + e[..., 2]) / 2; return (g >= 3) & (g >= .45 * e.mean(-1))
-def untouched(im, base, G, Gb, inside=()):
+def untouched(im, base, G, Gb, inside=(), *, stock=False):
     def half(M): return np.asarray(M.convert('RGB') if M.width == 1400 else M.convert('RGB').resize((1400, 920), Image.BOX), dtype=np.float32)
     def look(M, g, u, v):
         px, py = g.tile_to_pixel(u, v); x, y = np.clip(np.asarray(px) / 2, 0, 1398), np.clip(np.asarray(py) / 2, 0, 918); i, j = x.astype(int), y.astype(int); a, b = (x - i)[..., None], (y - j)[..., None]
@@ -51,6 +51,12 @@ def untouched(im, base, G, Gb, inside=()):
     diff = lambda X, Y: look(A, G, X[..., None] + du, Y[..., None] + dv) - look(Z, Gb, X[..., None] + du, Y[..., None] + dv); far = lambda D: np.abs(D).mean((-2, -1))
     X, Y = (q.ravel() for q in np.meshgrid(np.arange(-14, 58, 2), np.arange(-14, 58, 2), indexing='ij')); px, py = (np.asarray(q) for q in G.tile_to_pixel(X + .5, Y + .5)); out = ((X < -2) | (X > 45) | (Y < -2) | (Y > 45)) & (px > 300) & (px < 2400) & (py > 110) & (py < 1400)
     noise = float(np.median(far(diff(X[out], Y[out])))) if out.sum() > 12 else 1.0; X, Y = (q[..., None] for q in np.meshgrid(np.arange(44), np.arange(44), indexing='ij')); a, b = look(A, G, X + du, Y + dv), look(Z, Gb, X + du, Y + dv); still = far(a - b) < 3 * max(noise, .5); at = [c for c in inside if not hidden(G, c)]
+    if stock:
+        # Moving scenery around the board must not make occupied tiles look empty.
+        # In the normal view roofs can hide part of an otherwise usable square.
+        delta = np.abs(a - b).mean(axis=-1)
+        threshold = min(18., max(12., 3 * noise))
+        return ((delta <= threshold).mean(axis=-1) >= .72) & (delta.mean(axis=-1) <= threshold + 3), None
     if not at: return still, None
     flat = lambda M: M - np.median(M, -2, keepdims=True); off = lambda D: np.median(np.abs(flat(D)).mean(-1), -1); slate = np.median(flat(a[tuple(np.array(at).T)]), 0); mine, stone = off(a - b), off(a - slate); return still, mine / (mine + stone + 1e-3)
 def ground(im, base, G, Gb, inside, W, folds=6):

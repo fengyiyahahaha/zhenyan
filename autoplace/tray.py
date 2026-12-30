@@ -14,7 +14,7 @@ ORDER = ['wall','wall','wall','town_hall','clan_castle','wizard_tower','air_defe
  'hero_hall','guardian_shrine','squad_barracks']
 
 def cells(im):
-    a = np.asarray(im.convert('RGB').crop((0, 772, 1400, 905)), dtype=np.float32)
+    a = np.asarray(im.crop((0, 772, 1400, 905)).convert('RGB'), dtype=np.float32)
     blue = ((a[..., 2] > 140) & (a[..., 2] > a[..., 0] + 15)).astype(np.float32); col = blue[[6, 7, 8, 120, 122, 124]].mean(0)
     c = np.concatenate([[0], np.cumsum(col)]); best = None
     for o in np.arange(0, PITCH, 0.5):
@@ -29,8 +29,13 @@ def cells(im):
         if col[max(0, l):min(1400, r)].mean() > 0.5: out.append(x)
     return out
 def icon(im, x):
-    c = int(round(x)); w = HALFW + 7; box = np.zeros((BOT - TOP, 2 * w, 3), dtype=np.float32); a = np.asarray(im.convert('RGB').crop((0, TOP, 1400, BOT)), dtype=np.float32)
-    l, r = max(0, c - w), min(1400, c + w); box[:, l - (c - w):r - (c - w)] = a[:, l:r]; return box
+    # Pull only this card instead of copying a full screenshot for each icon.
+    c, w = int(round(x)), HALFW + 7
+    left, right = max(0, c - w), min(1400, c + w)
+    box = np.zeros((BOT - TOP, 2*w, 3), dtype=np.float32)
+    if left < right:
+        box[:, left-c+w:right-c+w] = np.asarray(im.crop((left, TOP, right, BOT)).convert('RGB'))
+    return box
 def differ(a, b):
     m = b[:, 7:-7]; w = m.shape[1]
     return min(float(np.abs(a[:, 7+d:7+d+w] - m).mean()) for d in range(-7, 8))
@@ -60,13 +65,14 @@ MOVING = {'squad_barracks': 22}
 
 
 class Tray:
-    def __init__(self):
+    def __init__(self, *, saved=True):
         z = np.load(os.path.join(HERE, 'icons.npz')); self.names = [str(n) for n in z['names']]; icons = z['icons']; self.seal = zlib.crc32(icons.tobytes()); self.mark = self.seal ^ 1; self.own = os.path.join(os.environ.get('COC_RUN') or os.path.join(HERE, 'run'), 'icons_own.npz')
         self.have = json.loads(str(z['have'])) if 'have' in z.files else {}
-        try:
-            with np.load(self.own) as q:
-                if int(q['mark']) == self.seal: self.names, icons, self.have = [str(n) for n in q['names']], q['icons'], json.loads(str(q['have']))
-        except Exception: pass
+        if saved:
+            try:
+                with np.load(self.own) as q:
+                    if int(q['mark']) == self.seal: self.names, icons, self.have = [str(n) for n in q['names']], q['icons'], json.loads(str(q['have']))
+            except Exception: pass
         self.kept = len(self.names), dict(self.have)
         self.lone = {n: self.names.index(n) for n in single() if n in self.names}; self.icons = list(icons); self.gone = set(); self.rank = [float(i) for i in range(len(self.names))]; self.sort()
     def same(self, k):

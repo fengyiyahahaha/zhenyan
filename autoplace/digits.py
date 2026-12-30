@@ -2,7 +2,7 @@ import os, numpy as np
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 def glyphs(im, x, t=150):
-    a = np.asarray(im.convert('RGB').crop((int(round(x)) - 40, 774, int(round(x)) + 40, 801)), dtype=np.float32).min(2); m = a > t
+    a = np.asarray(im.crop((int(round(x)) - 40, 774, int(round(x)) + 40, 801)).convert('RGB'), dtype=np.float32).min(2); m = a > t
     seen = np.zeros_like(m, bool); out = []; H, Wd = m.shape; merged = 0
     for i in range(Wd):
         for j in range(H):

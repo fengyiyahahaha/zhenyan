@@ -15,8 +15,8 @@ android {
         applicationId = "com.cocvision.demo"
         minSdk = 24
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.4 测试版"
+        versionCode = 19
+        versionName = "1.6.4 弹簧陷阱与库存复核 本地测试版"
         ndk {
 
             abiFilters += if (project.hasProperty("outside")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64")

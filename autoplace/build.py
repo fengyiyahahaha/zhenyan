@@ -73,7 +73,9 @@ class Builder:
             if b is not None and b == a: return a
             a = b
         return None
-    def put(s, name, n, tx, ty):
+    def put(s, name, n, tx, ty, *, source=None):
+        if source is not None:
+            return s._put_stock(name, n, tx, ty, source)
         if name in s.t.gone: return '没有了'
         try: r = s._put(name, n, tx, ty)
         except BaseException:
@@ -87,11 +89,119 @@ class Builder:
             try: P.move(s.p, s.holding, P.OUTSIDE, wiggle=2); s.p.raw('u 0', '出错，拿到外面松手')
             except OSError: pass
             s.holding = None
+    def _put_stock(s, name, n, tx, ty, source):
+        """A tray item may only be released on its verified tile or back in the tray."""
+        p = s.p
+        point = P.stock_target(p, s.px, n, tx, ty)
+        if point is None:
+            return '落点不可达'
+        p.aim(point)
+        before = p.half()
+        x = source(before)
+        if x is None or not 112 <= x <= 2688:
+            return '栏已变'
+        if not P.stock_visible(p, point, x):
+            return '落点不可达'
+        ruler = P.Ruler(s.G, n)
+        clear = getattr(s, 'clear_ground', None)
+        spring = (name == 'spring' and n == 1 and clear is not None and bool(clear[tx, ty])
+                  and (tx, ty) not in getattr(s, 'taken', ()))
+        trace = getattr(s, 'stock_trace', None)
+        if trace is not None:
+            trace['拖动目标'] = [round(float(v), 1) for v in point]
+            trace['预览'] = []
+        s.stats['抓放'] += 1
+        p.touch(f'd 0 {x:.0f} {tray.Y};w 60', f'抓 {name} {tx},{ty}')
+        s.holding = (x, tray.Y)
+        try:
+            # Lift vertically from the card and go straight to the target, in one stroke.
+            u, v = point
+            p.raw(f'w 25;m 0 {x:.1f} 1440;w 150;m 0 {u:.1f} {v:.1f};w 80', '挪')
+            s.holding = point
+            previous = None
+            faint = 0
+            corrected = False
+            for attempt in range(6):
+                if attempt:
+                    time.sleep(.08)
+                p.check()
+                im = p.half()
+                score, a, b, runner = ruler.find(im, (tx, ty), R=2, before=before)
+                if trace is not None:
+                    sample = dict(x=int(a), y=int(b), score=round(float(score), 3),
+                                  runner=round(float(runner), 3), tie=bool(ruler.tie))
+                    trace['预览'].append(sample)
+                if not (score >= .24 and score - runner >= .08) or ruler.tie:
+                    previous = None
+                    faint = 0
+                    continue
+                if (a, b) != (tx, ty):
+                    faint = 0
+                    if previous != (a, b):
+                        previous = a, b
+                        continue
+                    dx, dy = tx - a, ty - b
+                    if corrected or max(abs(dx), abs(dy)) > 1:
+                        return '预览偏移'
+                    q = P.stock_target(p, s.px, n, tx + dx, ty + dy)
+                    if q is None or not P.stock_visible(p, q, x):
+                        return '预览偏移'
+                    P.move(p, point, q, settle=90)
+                    if trace is not None:
+                        sample['纠偏'] = [int(dx), int(dy)]
+                    s.holding = q
+                    s.stats['纠正'] = s.stats.get('纠正', 0) + 1
+                    corrected = True
+                    previous = None
+                    continue
+                green, red = ruler.color(im, tx, ty)
+                if trace is not None:
+                    sample.update(green=round(green, 3) if green == green else None,
+                                  red=round(red, 3) if red == red else None)
+                if red > .24:
+                    return '红'
+                if red <= .24 and green >= .08:
+                    faint = 0
+                    if previous != (tx, ty):
+                        previous = tx, ty
+                        continue
+                else:
+                    # A spring platform can hide almost all of the sampled edge.
+                    # Three arrows alone score at most .75. Require all four plus some green.
+                    previous = None
+                    weak = (spring and not corrected and score >= .80 and red == 0
+                            and 1 / 80 <= green < .08)
+                    faint = faint + 1 if weak else 0
+                    if trace is not None:
+                        sample['弹簧连续帧'] = faint
+                    if faint < 3:
+                        continue
+                p.check()
+                if trace is not None:
+                    trace['落点依据'] = '弹簧空地与四向箭头连续三帧' if faint else '绿色占地连续两帧'
+                p.raw('w 30;u 0', '放')
+                s.holding = None
+                time.sleep(.08)
+                return 'ok'
+            return '没看准'
+        finally:
+            if s.holding is not None:
+                s.holding = None
+                # Never delegate failed stock drags to the old off-map drop routine.
+                if getattr(p, 'at', True) is not None:
+                    p.check()
+                    p.raw(f'w 190;m 0 {x:.1f} {tray.Y};w 65;u 0', '撤回仓库')
+                    if trace is not None:
+                        trace['已发撤回'] = True
+                    time.sleep(.25)
+
     def _put(s, name, n, tx, ty):
-        s.p.aim(s.px(tx + n/2 + P.off(n), ty + n/2 + P.off(n))); x = s.t.find(s.p, name)
+        s.p.aim(s.px(tx + n/2 + P.off(n), ty + n/2 + P.off(n)))
+        x = s.t.find(s.p, name)
         if x is None: return '没有了'
-        R = P.Ruler(s.G, n); before = s.p.half(); s.stats['抓放'] += 1
+        before = s.p.half()
         cell = s.t.cell; left = s.num.read(before, x / 2); old = s.book.get(cell)
+        R = P.Ruler(s.G, n); s.stats['抓放'] += 1
         if old and left is not None and left > old[0]:
             s.t.gone.discard(name); s.bounced += [q for q in old[1] if q and q not in s.bounced]; s.trouble.append(f'弹回来了，是这两座里的一座 {old[1]}')
         s.p.touch(f'd 0 {x:.0f} 1690;w 60', f'抓 {name} {tx},{ty}'); cur = s.holding = (x, 1400); P.move(s.p, (x, 1690), cur, settle=0, wiggle=0)

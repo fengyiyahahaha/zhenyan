@@ -34,12 +34,12 @@ def settle_up(s, B, W, tidy=False):
             if not s.p.hit(): raise
             s.recover()
     raise pad.Stopped('一直有人碰屏幕')
-def quick_try(s, B, W, again):
+def place_main(s, B, W, again):
     view.now['rows'] = min([x + y for x, y in W] + [b['tx'] + b['ty'] for b in B], default=0), max([x + y + 2 for x, y in W] + [b['tx'] + b['ty'] + 2 * building_size(b['type']) for b in B], default=88)
     road = plan(W); s.p.checked = 0; s.t0 = s.mark_t = time.time(); s.laps = []; tell = s.p.tell
     for _ in range(12):
         try:
-            tell('清空地图'); s.wipe(); s.lap('清空'); tell('认摆放区域')
+            tell('检查编辑画面，准备清空'); s.wipe(); s.lap('清空'); tell('认摆放区域')
             if again: s.p.slower(); s.careful()
             else: s.area()
             s.p.disturbed = 0; break
@@ -48,7 +48,13 @@ def quick_try(s, B, W, again):
             if not s.p.hit(): raise
             s.p.settle_down()
     else: raise pad.Stopped('一直有人碰屏幕')
-    s.place_all(B, W, road); s.spent = round(time.time() - s.t0, 1); print(f'== 摆完 {s.spent} 秒，下面是核对', flush=True)
+    s.place_all(B, W, road)
+    s.spent = round(time.time() - s.t0, 1)
+
+
+def quick_try(s, B, W, again):
+    """The original desktop tool still has its own wall-only inspection."""
+    place_main(s, B, W, again)
     bad, left, odd = settle_up(s, B, W); s.lap('总对账'); s.total = round(time.time() - s.t0, 1); print(f'== 连位置核对一共 {s.total} 秒', flush=True)
     return bad, left, odd
 def main():

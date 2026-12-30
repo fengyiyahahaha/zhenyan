@@ -62,6 +62,7 @@ interface Hands {
     fun ask(text: String, yes: String): Boolean
 
     fun choose(text: String, left: String, right: String): Int
+    fun confirmRemaining(): Int
 
     fun mark(text: String)
 
@@ -71,6 +72,7 @@ interface Hands {
 class PlaceService : AccessibilityService(), Hands {
 
     companion object {
+        val version = "V" + BuildConfig.VERSION_NAME.substringBefore(' ') + " · " + BuildConfig.VERSION_CODE
 
         @Volatile var live: PlaceService? = null
             private set
@@ -83,6 +85,7 @@ class PlaceService : AccessibilityService(), Hands {
     private val job = Executors.newSingleThreadExecutor()
     private val ears = Handler(android.os.HandlerThread("cocplace-ears").apply { start() }.looper)
     private var lastShot = 0L
+    @Volatile private var shared: CaptureService? = null
     private var held: StrokeDescription? = null
     @Volatile private var stop = false
     @Volatile private var strict = false
@@ -107,19 +110,27 @@ class PlaceService : AccessibilityService(), Hands {
 
     override fun onServiceConnected() { live = this; port.open() }
     override fun onUnbind(intent: android.content.Intent?): Boolean { stop = true; pending?.complete(false); if (live === this) live = null; port.close(); hideBar(); return super.onUnbind(intent) }
-    override fun onDestroy() { stop = true; pending?.complete(false); if (live === this) live = null; pool.shutdown(); job.shutdown(); ears.looper.quitSafely(); super.onDestroy() }
+    override fun onDestroy() { stop = true; pending?.complete(false); choice?.complete(0); shared?.finish(); if (live === this) live = null; pool.shutdown(); job.shutdown(); ears.looper.quitSafely(); super.onDestroy() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() { stop = true; pending?.complete(false) }
 
-    fun start(work: () -> String, done: (String) -> Unit): Boolean {
+    fun start(work: () -> String, capture: CaptureService? = null, done: (String) -> Unit): Boolean {
         if (working) return false
         working = true; stop = false; strict = false; touched = false; reason = ""; held = null
+        shared = capture
+        capture?.onLost = { halt() }
         main.removeCallbacks(tidy)
         showBar()
         job.execute {
             val result = try { work() } catch (e: Throwable) { "出错了：${e.message}" }
-            working = false; strict = false
-            main.post { done(result) }
+            main.post {
+                capture?.onLost = null
+                capture?.finish()
+                shared = null
+                working = false
+                strict = false
+                done(result)
+            }
         }
         return true
     }
@@ -259,6 +270,11 @@ class PlaceService : AccessibilityService(), Hands {
         val wait = lastShot + SHOT_GAP - SystemClock.uptimeMillis()
         if (wait > 0) SystemClock.sleep(wait)
         lastShot = SystemClock.uptimeMillis()
+        if (stop) return byteArrayOf(97)
+        shared?.let { source ->
+            val (w, h) = screen()
+            return source.shot(w, h, full)
+        }
         return take(full)
     }
 
@@ -275,11 +291,13 @@ class PlaceService : AccessibilityService(), Hands {
                         val whole = hardware.copy(Bitmap.Config.ARGB_8888, false)
                         hardware.recycle()
                         val image = if (full) whole else Bitmap.createScaledBitmap(whole, whole.width / 2, whole.height / 2, true)
-                        val bytes = ByteArray(image.width * image.height * 4)
+                        val bytes = ByteArray(image.byteCount)
                         image.copyPixelsToBuffer(ByteBuffer.wrap(bytes))
+                        val packed = if (image.rowBytes == image.width * 4) bytes else
+                            rgbaRows(ByteBuffer.wrap(bytes), image.width, image.height, image.rowBytes, 4)
                         if (image !== whole) image.recycle()
                         whole.recycle()
-                        bytes
+                        packed
                     }
                 } catch (e: Throwable) { byteArrayOf(98) }
                 box.get()?.complete(got)
@@ -293,7 +311,7 @@ class PlaceService : AccessibilityService(), Hands {
         if (stop) return false
         val answer = CompletableFuture<Boolean>()
         main.post {
-            size(big = true); label?.text = text
+            size(big = true); label?.text = "$version  $text"
             yesButton?.apply { this.text = yes; visibility = View.VISIBLE; setOnClickListener { answer.complete(true) } }
             pending = answer
             if (stop) answer.complete(false)
@@ -308,6 +326,15 @@ class PlaceService : AccessibilityService(), Hands {
         if (stop) return 0
         if (touched) return 3
         if (always > 0) return always
+        return promptChoice(text, left, right)
+    }
+
+    override fun confirmRemaining(): Int =
+        promptChoice("是否摆放剩余建筑\n仅补陷阱和特斯拉电磁塔", "跳过", "确定")
+
+    private fun promptChoice(text: String, left: String, right: String): Int {
+        if (stop) return 0
+        if (touched) return 3
         val answer = CompletableFuture<Int>(); choice = answer
         if (touched) answer.complete(3)
         main.post {
